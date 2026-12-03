@@ -522,6 +522,16 @@ body:has(.composer[open]) { overflow: hidden; }
   .form-actions .primary { width: 100%; }
 }
 
+@media (max-width: 360px) {
+  .status-overview, .is-reviewer .status-overview {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 0;
+    overflow: visible;
+  }
+  .filter { justify-self: start; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }
 }
