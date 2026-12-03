@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Submit GitHub projects and track team reviews in Relay.">
+  <title>Relay — Project reviews</title>
+  <link rel="icon" href="/relay.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-14-4 18"/></symbol>
+    <symbol id="review" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1m-6 9 2 2 4-4"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="stack" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.6 12 2.2 2.2 4.6-4.6"/></symbol>
+    <symbol id="comment" viewBox="0 0 24 24"><path d="M20 11.5a8 6.5 0 0 1-8 6.5c-1 0-2-.15-2.9-.45L5 20l.6-4.25A6 6 0 0 1 4 11.5 8 6.5 0 0 1 12 5a8 6.5 0 0 1 8 6.5Z"/></symbol>
+    <symbol id="repo" viewBox="0 0 24 24"><path d="M6 18V5a2 2 0 0 1 2-2h10v15H8a2 2 0 0 0 0 4h10m-8-14h4m-4 4h4"/></symbol>
+    <symbol id="external" viewBox="0 0 24 24"><path d="M13 5h6v6m0-6-8 8m5 0v6H5V8h6"/></symbol>
+    <symbol id="monitor" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M8 20h8m-4-3.5V20"/></symbol>
+  </svg>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="/">
+        <img src="/relay.svg" alt="" width="36" height="36">
+        <span>Relay</span>
+      </a>
+      <div class="breadcrumb"><span>Workspace</span><span class="breadcrumb-divider" aria-hidden="true">/</span><span id="active-view">Developer</span></div>
+      <div class="environment"><svg class="icon" aria-hidden="true"><use href="#monitor"/></svg>Local demo</div>
+    </header>
+    <aside class="sidebar">
+      <nav aria-label="Workspace views" class="navigation">
+        <a href="/" id="developer-link" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#code"/></svg>Developer</a>
+        <a href="/reviewer" id="reviewer-link"><svg class="icon" aria-hidden="true"><use href="#review"/></svg>Reviewer</a>
+      </nav>
+    </aside>
+    <main id="main" class="sheet" tabindex="-1">
+      <div class="canvas">
+        <header class="page-header">
+          <h1 id="page-title">Developer workspace</h1>
+          <p id="page-description">Submit GitHub projects and track their review status.</p>
+        </header>
+        <div class="status-overview" id="status-overview" role="group" aria-label="Filter submissions by status"></div>
+
+        <div class="workspace-grid" id="workspace-grid">
+          <section class="panel composer" id="developer-panel" aria-labelledby="submit-title">
+            <header class="panel-heading">
+              <h2 id="submit-title">New submission</h2>
+              <p>Send a repository to the review queue.</p>
+            </header>
+            <form id="submit-form" class="form" novalidate>
+              <div class="field">
+                <label for="title">Project title</label>
+                <input id="title" name="title" required maxlength="100" placeholder="e.g. Notification service" aria-describedby="title-error">
+                <p class="field-error" id="title-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="repo-url">GitHub repository URL</label>
+                <div class="url-field"><svg class="icon" aria-hidden="true"><use href="#repo"/></svg><input id="repo-url" name="repoUrl" type="url" required autocomplete="url" maxlength="250" placeholder="https://github.com/org/repo" aria-describedby="repo-url-error"></div>
+                <p class="field-error" id="repo-url-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="summary">Short summary</label>
+                <textarea id="summary" name="summary" required maxlength="280" rows="4" placeholder="Describe what’s ready for review." aria-describedby="summary-count summary-error"></textarea>
+                <div class="field-meta"><p class="field-error" id="summary-error" hidden></p><span class="counter" id="summary-count">0 / 280</span></div>
+              </div>
+              <button class="primary" type="submit"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg>Submit for review</button>
+              <p class="form-message" id="submit-message" role="status"></p>
+            </form>
+          </section>
+
+          <section class="panel submissions" aria-labelledby="list-title">
+            <header class="panel-heading list-heading">
+              <div><h2 id="list-title">Submission history</h2><p id="list-description">Projects and their latest review decisions.</p></div>
+              <span id="list-count" class="list-count" aria-live="polite"></span>
+            </header>
+            <div id="list-state" class="list-state" role="status">Loading submissions…</div>
+            <ul id="submission-list" class="submission-list"></ul>
+          </section>
+
+          <section class="panel review-panel" id="reviewer-panel" aria-labelledby="review-title" hidden>
+            <header class="panel-heading"><h2 id="review-title" tabindex="-1">Review submission</h2><p>Record a decision for the selected project.</p></header>
+            <p id="review-empty" class="list-state">Select a project from the queue to start a review.</p>
+            <div id="review-details" hidden>
+              <div class="selected-project" id="selected-project"></div>
+              <form id="review-form" class="form" novalidate>
+                <fieldset class="decision" aria-describedby="status-error">
+                  <legend>Decision</legend>
+                  <label><input type="radio" name="status" value="Approved" required><span>Approved</span></label>
+                  <label><input type="radio" name="status" value="Changes Requested" required><span>Changes Requested</span></label>
+                  <p class="field-error" id="status-error" hidden></p>
+                </fieldset>
+                <div class="field">
+                  <label for="feedback">Feedback <span class="label-detail" id="feedback-detail">Optional</span></label>
+                  <textarea id="feedback" name="feedback" maxlength="1000" rows="4" placeholder="Write a note to the developer." aria-describedby="feedback-error"></textarea>
+                  <p class="field-error" id="feedback-error" hidden></p>
+                </div>
+                <button class="primary" type="submit">Save review</button>
+                <p class="form-message" id="review-message" role="status"></p>
+              </form>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
