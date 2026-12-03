@@ -1,18 +1,19 @@
 const byId = (id) => document.getElementById(id);
 const isReviewer = /^\/reviewer\/?$/i.test(window.location.pathname);
-const allLabel = isReviewer ? 'All submissions' : 'Active submissions';
+const allLabel = isReviewer ? 'All' : 'Active';
 const withdrawnLabel = 'Withdrawn';
-const statuses = [
-  { label: allLabel, style: 'all', icon: 'stack' },
-  { label: 'Pending', style: 'pending', icon: 'clock' },
-  { label: 'Approved', style: 'approved', icon: 'check' },
-  { label: 'Changes Requested', style: 'changes', icon: 'comment' },
-];
-const statusByLabel = new Map(statuses.map((status) => [status.label, status]));
-statusByLabel.set(withdrawnLabel, { style: 'withdrawn', icon: 'archive' });
+const statusStyles = new Map([
+  ['Pending', 'pending'],
+  ['Approved', 'approved'],
+  ['Changes Requested', 'changes'],
+  [withdrawnLabel, 'withdrawn'],
+]);
 const dateFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 const submitForm = byId('submit-form');
+const composer = byId('developer-panel');
+const openSubmission = byId('open-submission');
+const closeSubmission = byId('close-submission');
 const reviewForm = byId('review-form');
 const editor = byId('review-details');
 const overview = byId('status-overview');
@@ -29,18 +30,21 @@ let revision = 0;
 let savingReview = false;
 
 if (isReviewer) {
-  document.title = 'Reviewer workspace — Relay';
-  byId('active-view').textContent = 'Reviewer';
-  byId('page-title').textContent = 'Reviewer workspace';
-  byId('page-description').textContent = 'Review GitHub projects and share feedback with developers.';
+  document.title = 'Review queue · Relay';
+  byId('page-title').textContent = 'Review queue';
+  byId('page-description').textContent = 'Open a submission to record a decision or leave feedback.';
   byId('list-title').textContent = 'Review queue';
-  byId('list-description').textContent = 'Select a project to review.';
   byId('developer-link').removeAttribute('aria-current');
   byId('reviewer-link').setAttribute('aria-current', 'page');
-  byId('developer-panel').hidden = true;
+  openSubmission.hidden = true;
   byId('reviewer-panel').hidden = false;
   byId('workspace-grid').classList.add('is-reviewer');
 } else {
+  openSubmission.addEventListener('click', () => composer.showModal());
+  closeSubmission.addEventListener('click', () => composer.close());
+  composer.addEventListener('cancel', (event) => {
+    if (submitForm.getAttribute('aria-busy') === 'true') event.preventDefault();
+  });
   withdrawnFilter.hidden = false;
   withdrawnFilter.addEventListener('click', () => {
     filter = filter === withdrawnLabel ? allLabel : withdrawnLabel;
@@ -48,13 +52,11 @@ if (isReviewer) {
   });
 }
 
-const filters = new Map(statuses.map(({ label, style, icon }) => {
-  const button = element('button', `filter ${style}`);
+const filters = new Map([allLabel, 'Pending', 'Approved', 'Changes Requested'].map((label) => {
+  const button = element('button', 'filter');
   button.type = 'button';
-  const caption = element('span', 'filter-label');
-  caption.append(makeIcon(icon), element('span', '', label));
   const count = element('span', 'filter-value', '…');
-  button.append(caption, count);
+  button.append(`${label} `, count);
   button.addEventListener('click', () => {
     filter = label;
     renderList();
@@ -71,6 +73,7 @@ submitForm.addEventListener('submit', async (event) => {
   resetErrors(submitForm);
   setMessage('submit-message', '');
   lock(submitForm, true);
+  closeSubmission.disabled = true;
   byId('submit-label').textContent = 'Checking GitHub…';
   try {
     const created = await api('/api/submissions', 'POST', values);
@@ -80,13 +83,15 @@ submitForm.addEventListener('submit', async (event) => {
     submitForm.reset();
     updateSummaryCount();
     renderList();
-    setMessage('submit-message', 'Submitted for review. Status is Pending.');
+    composer.close();
+    setMessage('submission-message', 'Submitted for review. Status is Pending.');
   } catch (error) {
     lock(submitForm, false);
     showError(submitForm, 'submit-message', error);
   } finally {
     byId('submit-label').textContent = 'Submit for review';
     lock(submitForm, false);
+    closeSubmission.disabled = false;
   }
 });
 
@@ -173,6 +178,7 @@ function renderList() {
   withdrawnFilter.setAttribute('aria-pressed', String(filter === withdrawnLabel));
   byId('withdrawn-count').textContent = (loading || loadError) && !submissions.length ? '…' : withdrawn.length;
   const rows = filter === withdrawnLabel ? withdrawn : active.filter((row) => filter === allLabel || row.status === filter);
+  byId('list-columns').hidden = rows.length === 0;
   list.replaceChildren(...rows.map(renderRow));
   byId('list-count').textContent = (loading || loadError) && !rows.length ? '' : `${rows.length} ${rows.length === 1 ? 'project' : 'projects'}`;
   listState.replaceChildren();
@@ -195,21 +201,22 @@ function renderList() {
 
 function renderRow(row) {
   const item = element('li', 'submission');
-  const top = element('div', 'submission-top');
-  top.append(element('h3', '', row.title), badge(row.withdrawn_at ? withdrawnLabel : row.status));
-  item.append(top, repoLink(row.repo_url), element('p', 'summary', row.summary));
+  const identity = element('div', 'submission-identity');
+  identity.append(element('h3', '', row.title), repoLink(row.repo_url));
+  const details = element('div', 'submission-details');
+  details.append(element('p', 'summary', row.summary));
   if (row.feedback) {
-    const note = element('div', `feedback-note ${statusByLabel.get(row.status).style}`);
+    const note = element('div', `feedback-note ${statusStyles.get(row.status)}`);
     const comment = element('p');
     comment.append(element('strong', '', 'Feedback'), ` · ${row.feedback}`);
     note.append(makeIcon('comment'), comment);
-    item.append(note);
+    details.append(note);
   }
 
-  const meta = element('div', 'submission-meta');
   const date = element('time', '', dateFormat.format(new Date(row.created_at)));
   date.dateTime = row.created_at;
-  meta.append(date);
+  const status = row.withdrawn_at ? withdrawnLabel : row.status;
+  item.append(identity, element('span', `status ${statusStyles.get(status)}`, status), details, date);
   if (isReviewer) {
     const selected = row.id === selectedId;
     if (selected) item.setAttribute('aria-current', 'true');
@@ -222,7 +229,7 @@ function renderRow(row) {
       renderList();
       byId('review-title').focus();
     });
-    meta.append(action);
+    item.append(action);
   } else if (row.status === 'Pending') {
     const label = row.withdrawn_at ? 'Restore' : 'Withdraw';
     const action = element('button', 'text-button', label);
@@ -230,9 +237,8 @@ function renderRow(row) {
     action.disabled = updating.has(row.id);
     action.setAttribute('aria-label', `${label} ${row.title}`);
     action.addEventListener('click', () => updateWithdrawal(row.id, label.toLowerCase(), action));
-    meta.append(action);
+    item.append(action);
   }
-  item.append(meta);
   return item;
 }
 
@@ -280,13 +286,6 @@ function updateFeedbackRequirement() {
 
 function updateSummaryCount() {
   byId('summary-count').textContent = `${byId('summary').value.length} / 280`;
-}
-
-function badge(label) {
-  const { style, icon } = statusByLabel.get(label);
-  const node = element('span', `status ${style}`);
-  node.append(makeIcon(icon), label);
-  return node;
 }
 
 function repoLink(url) {

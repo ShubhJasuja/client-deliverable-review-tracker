@@ -14,5 +14,6 @@ Verified on 3 December 2026 with Node.js 22.23, Express, a browser, the live Git
 | Withdraw and restore a pending project | The browser showed the project under **Withdrawn** and omitted it from **Reviewer**. After restarting Node, the same project could be restored and reappeared as `Pending`. |
 | Competing withdrawal and approval | The API accepted one update and returned `409` for the other. Reviewed submissions retained their decisions and feedback. |
 | Upgrade the SQLite schema | An existing database gained the withdrawal field in its `submissions` table and kept its original records. |
+| Redesigned submission and review screens | Browser checks covered opening and closing the submission dialog by keyboard, focus return, draft retention, field validation, both review outcomes, and withdrawal and restoration. |
 
 **Bug fixed.** The previous server saved a nonexistent repository as `Pending` because it checked only the shape of the URL. During reproduction, GitHub returned `404` and Relay returned `201` for the same link. Relay now checks GitHub before inserting the submission. The same link was rejected in the browser after the fix.

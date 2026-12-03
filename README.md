@@ -37,7 +37,7 @@ In **Developer**, select **Withdraw** on a pending submission to move it out of 
 
 ## Test both review outcomes
 
-1. In **Developer**, enter a title and summary, then try `https://example.com/team/project` as the repository URL. The form should flag the URL and create no submission.
+1. In **Developer**, choose **New submission**. Enter a title and summary, then try `https://example.com/team/project` as the repository URL. The form should flag the URL and create no submission.
 2. Try `https://github.com/relay-no-such-e8b5724d/missing-repository`. The form should report that GitHub could not find it, keep your draft, and create no submission.
 3. Use `https://github.com/expressjs/express` and submit. Confirm the project appears as **Pending**.
 4. In **Reviewer**, select **Review** on that project. Choose **Changes Requested** and try to save without feedback. The form should ask for feedback and leave the status as **Pending**. Enter a comment and save. Confirm the status and comment appear in the queue and after switching to **Developer**.
