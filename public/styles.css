@@ -66,6 +66,7 @@ h1 { font-size: 2rem; letter-spacing: -.044em; line-height: 1.2; font-weight: 65
 .pending { --status-ink: #805600; --status-bg: #fff3d9; }
 .approved { --status-ink: #246047; --status-bg: #e7f3eb; }
 .changes { --status-ink: #933d34; --status-bg: #faece8; }
+.withdrawn { --status-ink: #46534d; --status-bg: #edf0ee; }
 
 /* The form takes one part of the canvas and the submissions list almost two, with one shared 24px gutter. */
 .workspace-grid { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 1.72fr); align-items: start; gap: var(--gap); }
@@ -96,6 +97,7 @@ label, legend { font-size: .875rem; font-weight: 600; }
 .form-message.error { color: var(--error); }
 
 .list-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.list-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px 10px; max-width: 45%; }
 .list-count { flex: none; margin-top: 2px; color: var(--muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
 .submission-list { margin: 0; padding: 0 22px; list-style: none; }
 .submission { position: relative; padding: 15px 0; border-bottom: 1px solid var(--rule); }
@@ -117,8 +119,12 @@ label, legend { font-size: .875rem; font-weight: 600; }
 .feedback-note .icon { margin-top: 2px; width: 15px; height: 15px; }
 .feedback-note.approved { border-left-color: #90ae9b; background: #f0f6f1; color: #395748; }
 .list-state { margin: 16px 22px; color: var(--muted); font-size: .9375rem; }
+.list-message { margin: 12px 22px; }
 .text-button { min-height: 30px; padding: 3px 9px; border: 1px solid var(--control); border-radius: 6px; background: var(--surface); color: var(--pine); font-size: .8125rem; font-weight: 600; }
 .text-button:hover { background: #e9f0eb; }
+.withdrawn-filter { white-space: nowrap; }
+.withdrawn-filter span { margin-left: 2px; font-variant-numeric: tabular-nums; }
+.withdrawn-filter[aria-pressed='true'] { border-color: #789084; background: #e2eae5; }
 .list-state .text-button { margin-left: 8px; }
 
 .selected-project { margin: 16px 22px 0; padding: 12px 14px; border-left: 2px solid #7ca08f; background: var(--soft); }
@@ -168,5 +174,5 @@ label, legend { font-size: .875rem; font-weight: 600; }
   .form textarea { height: 94px; min-height: 94px; }
   .submission-list { padding-inline: 15px; }
   .submission-top { flex-wrap: wrap; gap: 5px 8px; }
-  .selected-project, .list-state { margin-inline: 15px; }
+  .selected-project, .list-state, .list-message { margin-inline: 15px; }
 }

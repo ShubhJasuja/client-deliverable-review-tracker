@@ -9,14 +9,25 @@ const publicDir = fileURLToPath(new URL('./public', import.meta.url));
 export function createApp(db, verifyRepository) {
   db.exec('PRAGMA busy_timeout = 5000');
   initializeDatabase(db);
-  const list = db.prepare('SELECT * FROM submissions ORDER BY created_at DESC, id DESC');
+  const list = db.prepare(`
+    SELECT * FROM submissions WHERE withdrawn_at IS NULL OR ? = 1 ORDER BY created_at DESC, id DESC
+  `);
+  const find = db.prepare('SELECT id FROM submissions WHERE id = ?');
   const create = db.prepare(`
     INSERT INTO submissions (title, repo_url, summary, created_at)
     VALUES (?, ?, ?, ?) RETURNING *
   `);
   const review = db.prepare(`
     UPDATE submissions SET status = ?, feedback = ?, reviewed_at = ?
-    WHERE id = ? RETURNING *
+    WHERE id = ? AND withdrawn_at IS NULL RETURNING *
+  `);
+  const withdraw = db.prepare(`
+    UPDATE submissions SET withdrawn_at = COALESCE(withdrawn_at, ?)
+    WHERE id = ? AND status = 'Pending' RETURNING *
+  `);
+  const restore = db.prepare(`
+    UPDATE submissions SET withdrawn_at = NULL
+    WHERE id = ? AND status = 'Pending' RETURNING *
   `);
 
   const app = express();
@@ -33,7 +44,7 @@ export function createApp(db, verifyRepository) {
   });
   const parseJson = [requireJson, express.json({ limit: '16kb' }), requireObject];
 
-  api.get('/submissions', (_request, response) => response.json(list.all()));
+  api.get('/submissions', (request, response) => response.json(list.all(Number(request.query.includeWithdrawn === 'true'))));
 
   api.post('/submissions', parseJson, async (request, response) => {
     const title = trimmed(request.body.title);
@@ -57,6 +68,14 @@ export function createApp(db, verifyRepository) {
     if (!/^[1-9]\d*$/.test(request.params.id) || !Number.isSafeInteger(id)) {
       return response.status(404).json({ error: 'Submission not found.' });
     }
+    if (Object.hasOwn(request.body, 'action')) {
+      const { action } = request.body;
+      if ((action !== 'withdraw' && action !== 'restore') || 'status' in request.body || 'feedback' in request.body) {
+        return response.status(422).json({ error: 'Send either a withdraw or restore action, or a review decision.' });
+      }
+      const updated = action === 'withdraw' ? withdraw.get(new Date().toISOString(), id) : restore.get(id);
+      return updated ? response.json(updated) : updateConflict(response, find.get(id), 'Only pending submissions can be withdrawn or restored.');
+    }
     const { status } = request.body;
     const feedback = trimmed(request.body.feedback);
     const errors = {};
@@ -66,7 +85,7 @@ export function createApp(db, verifyRepository) {
     else if (status === 'Changes Requested' && !feedback) errors.feedback = 'Enter feedback explaining what needs to change.';
     if (Object.keys(errors).length) return invalidFields(response, errors);
     const updated = review.get(status, feedback, new Date().toISOString(), id);
-    return updated ? response.json(updated) : response.status(404).json({ error: 'Submission not found.' });
+    return updated ? response.json(updated) : updateConflict(response, find.get(id), 'This submission has been withdrawn. Restore it before recording a review.');
   });
 
   api.all('/submissions', methodNotAllowed('GET, HEAD, POST'));
@@ -104,6 +123,7 @@ function initializeDatabase(db) {
           feedback TEXT NOT NULL DEFAULT '',
           created_at TEXT NOT NULL,
           reviewed_at TEXT,
+          withdrawn_at TEXT CHECK (withdrawn_at IS NULL OR status = 'Pending'),
           CHECK (status <> 'Changes Requested' OR length(trim(feedback)) > 0)
         )
       `);
@@ -119,6 +139,10 @@ function initializeDatabase(db) {
         seed.run(title, `https://github.com/${repo}`, summary, status, feedback, new Date(created).toISOString(), reviewedAt);
       });
     } else {
+      const columns = db.prepare('PRAGMA table_info(submissions)').all();
+      if (!columns.some((column) => column.name === 'withdrawn_at')) {
+        db.exec("ALTER TABLE submissions ADD COLUMN withdrawn_at TEXT CHECK (withdrawn_at IS NULL OR status = 'Pending')");
+      }
       // Upgrade only the original fixtures, preserving their saved review decisions and comments.
       const replaceDemoLink = db.prepare(`
         UPDATE submissions SET repo_url = ? WHERE id = ? AND title = ? AND summary = ? AND repo_url = ?
@@ -155,6 +179,10 @@ function requireObject(request, response, next) {
 
 function invalidFields(response, fields) {
   return response.status(422).json({ error: 'Check the highlighted fields.', fields });
+}
+
+function updateConflict(response, submission, message) {
+  return submission ? response.status(409).json({ error: message }) : response.status(404).json({ error: 'Submission not found.' });
 }
 
 function methodNotAllowed(methods) {

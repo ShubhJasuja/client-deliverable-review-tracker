@@ -1,12 +1,15 @@
 const byId = (id) => document.getElementById(id);
 const isReviewer = /^\/reviewer\/?$/i.test(window.location.pathname);
+const allLabel = isReviewer ? 'All submissions' : 'Active submissions';
+const withdrawnLabel = 'Withdrawn';
 const statuses = [
-  { label: 'All submissions', style: 'all', icon: 'stack' },
+  { label: allLabel, style: 'all', icon: 'stack' },
   { label: 'Pending', style: 'pending', icon: 'clock' },
   { label: 'Approved', style: 'approved', icon: 'check' },
   { label: 'Changes Requested', style: 'changes', icon: 'comment' },
 ];
 const statusByLabel = new Map(statuses.map((status) => [status.label, status]));
+statusByLabel.set(withdrawnLabel, { style: 'withdrawn', icon: 'archive' });
 const dateFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 const submitForm = byId('submit-form');
@@ -15,8 +18,10 @@ const editor = byId('review-details');
 const overview = byId('status-overview');
 const list = byId('submission-list');
 const listState = byId('list-state');
+const withdrawnFilter = byId('withdrawn-filter');
+const updating = new Set();
 let submissions = [];
-let filter = statuses[0].label;
+let filter = allLabel;
 let selectedId = null;
 let loading = false;
 let loadError = '';
@@ -35,6 +40,12 @@ if (isReviewer) {
   byId('developer-panel').hidden = true;
   byId('reviewer-panel').hidden = false;
   byId('workspace-grid').classList.add('is-reviewer');
+} else {
+  withdrawnFilter.hidden = false;
+  withdrawnFilter.addEventListener('click', () => {
+    filter = filter === withdrawnLabel ? allLabel : withdrawnLabel;
+    renderList();
+  });
 }
 
 const filters = new Map(statuses.map(({ label, style, icon }) => {
@@ -42,7 +53,7 @@ const filters = new Map(statuses.map(({ label, style, icon }) => {
   button.type = 'button';
   const caption = element('span', 'filter-label');
   caption.append(makeIcon(icon), element('span', '', label));
-  const count = element('span', 'filter-value', '—');
+  const count = element('span', 'filter-value', '…');
   button.append(caption, count);
   button.addEventListener('click', () => {
     filter = label;
@@ -65,7 +76,7 @@ submitForm.addEventListener('submit', async (event) => {
     const created = await api('/api/submissions', 'POST', values);
     revision++;
     submissions.unshift(created);
-    filter = statuses[0].label;
+    filter = allLabel;
     submitForm.reset();
     updateSummaryCount();
     renderList();
@@ -100,7 +111,12 @@ reviewForm.addEventListener('submit', async (event) => {
     setMessage('review-message', `Review saved. Status is ${updated.status}.`);
   } catch (error) {
     lock(reviewForm, false);
-    showError(reviewForm, 'review-message', error);
+    if (error.status === 409) {
+      setMessage('submission-message', error.message, true);
+      loadSubmissions();
+    } else {
+      showError(reviewForm, 'review-message', error);
+    }
   } finally {
     lock(reviewForm, false);
     savingReview = false;
@@ -122,15 +138,20 @@ async function loadSubmissions() {
   if (!submissions.length) renderList();
   const loadedRevision = revision;
   try {
-    const rows = await api('/api/submissions');
+    const rows = await api(isReviewer ? '/api/submissions' : '/api/submissions?includeWithdrawn=true');
     if (revision !== loadedRevision) {
       loading = false;
       return loadSubmissions();
     }
     submissions = rows;
-    if (isReviewer && selectedId === null) {
+    if (isReviewer && !rows.some((row) => row.id === selectedId)) {
       const first = rows.find((row) => row.status === 'Pending') ?? rows[0];
       if (first) renderSelection(first);
+      else {
+        selectedId = null;
+        byId('review-empty').hidden = false;
+        editor.hidden = true;
+      }
     }
   } catch (error) {
     loadError = error.message;
@@ -140,15 +161,18 @@ async function loadSubmissions() {
 }
 
 function renderList() {
-  const all = statuses[0].label;
-  const counts = new Map([[all, submissions.length]]);
-  for (const row of submissions) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+  const active = submissions.filter((row) => !row.withdrawn_at);
+  const withdrawn = submissions.filter((row) => row.withdrawn_at);
+  const counts = new Map([[allLabel, active.length]]);
+  for (const row of active) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
   for (const [label, { button, count }] of filters) {
     button.setAttribute('aria-pressed', String(filter === label));
-    count.textContent = (loading || loadError) && !submissions.length ? '—' : counts.get(label) ?? 0;
+    count.textContent = (loading || loadError) && !submissions.length ? '…' : counts.get(label) ?? 0;
   }
 
-  const rows = filter === all ? submissions : submissions.filter((row) => row.status === filter);
+  withdrawnFilter.setAttribute('aria-pressed', String(filter === withdrawnLabel));
+  byId('withdrawn-count').textContent = (loading || loadError) && !submissions.length ? '…' : withdrawn.length;
+  const rows = filter === withdrawnLabel ? withdrawn : active.filter((row) => filter === allLabel || row.status === filter);
   list.replaceChildren(...rows.map(renderRow));
   byId('list-count').textContent = (loading || loadError) && !rows.length ? '' : `${rows.length} ${rows.length === 1 ? 'project' : 'projects'}`;
   listState.replaceChildren();
@@ -161,7 +185,9 @@ function renderList() {
   } else if (loading) {
     listState.textContent = 'Loading submissions…';
   } else if (rows.length === 0) {
-    listState.textContent = filter === all ? 'No projects have been submitted yet.' : 'No submissions with this status.';
+    if (filter === allLabel) listState.textContent = 'No active submissions.';
+    else if (filter === withdrawnLabel) listState.textContent = 'No withdrawn submissions.';
+    else listState.textContent = 'No submissions with this status.';
   } else {
     listState.hidden = true;
   }
@@ -170,7 +196,7 @@ function renderList() {
 function renderRow(row) {
   const item = element('li', 'submission');
   const top = element('div', 'submission-top');
-  top.append(element('h3', '', row.title), badge(row.status));
+  top.append(element('h3', '', row.title), badge(row.withdrawn_at ? withdrawnLabel : row.status));
   item.append(top, repoLink(row.repo_url), element('p', 'summary', row.summary));
   if (row.feedback) {
     const note = element('div', `feedback-note ${statusByLabel.get(row.status).style}`);
@@ -197,9 +223,40 @@ function renderRow(row) {
       byId('review-title').focus();
     });
     meta.append(action);
+  } else if (row.status === 'Pending') {
+    const label = row.withdrawn_at ? 'Restore' : 'Withdraw';
+    const action = element('button', 'text-button', label);
+    action.type = 'button';
+    action.disabled = updating.has(row.id);
+    action.setAttribute('aria-label', `${label} ${row.title}`);
+    action.addEventListener('click', () => updateWithdrawal(row.id, label.toLowerCase(), action));
+    meta.append(action);
   }
   item.append(meta);
   return item;
+}
+
+async function updateWithdrawal(id, action, button) {
+  if (updating.has(id)) return;
+  const hadFocus = document.activeElement === button;
+  updating.add(id);
+  button.disabled = true;
+  setMessage('submission-message', '');
+  try {
+    const updated = await api(`/api/submissions/${id}/review`, 'PATCH', { action });
+    revision++;
+    submissions = submissions.map((row) => row.id === id ? updated : row);
+    setMessage('submission-message', action === 'withdraw'
+      ? 'Submission withdrawn. Restore it from Withdrawn.'
+      : 'Submission restored to the review queue.');
+  } catch (error) {
+    setMessage('submission-message', error.message, true);
+    if (error.status === 409) loadSubmissions();
+  } finally {
+    updating.delete(id);
+    renderList();
+    if (hadFocus && document.activeElement === document.body) withdrawnFilter.focus({ preventScroll: true });
+  }
 }
 
 function renderSelection(row) {
@@ -275,6 +332,7 @@ async function api(url, method = 'GET', data) {
   const result = await response.json().catch(() => null);
   if (!response.ok || result === null) {
     const error = new Error(result?.error ?? 'The server could not complete the request.');
+    error.status = response.status;
     error.fields = result?.fields;
     throw error;
   }

@@ -18,6 +18,7 @@
     <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
     <symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.6 12 2.2 2.2 4.6-4.6"/></symbol>
     <symbol id="comment" viewBox="0 0 24 24"><path d="M20 11.5a8 6.5 0 0 1-8 6.5c-1 0-2-.15-2.9-.45L5 20l.6-4.25A6 6 0 0 1 4 11.5 8 6.5 0 0 1 12 5a8 6.5 0 0 1 8 6.5Z"/></symbol>
+    <symbol id="archive" viewBox="0 0 24 24"><path d="M5 9v10h14V9M3 5h18v4H3zM10 13h4"/></symbol>
     <symbol id="repo" viewBox="0 0 24 24"><path d="M6 18V5a2 2 0 0 1 2-2h10v15H8a2 2 0 0 0 0 4h10m-8-14h4m-4 4h4"/></symbol>
     <symbol id="external" viewBox="0 0 24 24"><path d="M13 5h6v6m0-6-8 8m5 0v6H5V8h6"/></symbol>
     <symbol id="monitor" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M8 20h8m-4-3.5V20"/></symbol>
@@ -76,8 +77,12 @@
           <section class="panel submissions" aria-labelledby="list-title">
             <header class="panel-heading list-heading">
               <div><h2 id="list-title">Submission history</h2><p id="list-description">Projects and their latest review decisions.</p></div>
-              <span id="list-count" class="list-count" aria-live="polite"></span>
+              <div class="list-tools">
+                <span id="list-count" class="list-count" aria-live="polite"></span>
+                <button type="button" class="text-button withdrawn-filter" id="withdrawn-filter" aria-pressed="false" hidden>Withdrawn <span id="withdrawn-count">0</span></button>
+              </div>
             </header>
+            <p class="form-message list-message" id="submission-message" role="status"></p>
             <div id="list-state" class="list-state" role="status">Loading submissions…</div>
             <ul id="submission-list" class="submission-list"></ul>
           </section>

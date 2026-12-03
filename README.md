@@ -26,10 +26,14 @@ If GitHub reports the repository as missing or inaccessible, the form flags the 
 | Method and path | JSON body | Successful response |
 | --- | --- | --- |
 | `POST /api/submissions` | `title`, `repoUrl`, `summary` | `201` with the new `Pending` submission |
-| `GET /api/submissions` | | `200` with all submissions, newest first |
-| `PATCH /api/submissions/:id/review` | `status`, `feedback` | `200` with the updated submission |
+| `GET /api/submissions` | | `200` with active submissions, newest first. Set `?includeWithdrawn=true` to include withdrawn submissions. |
+| `PATCH /api/submissions/:id/review` | `status` and `feedback`, or `action` with `withdraw` or `restore` | `200` with the updated submission |
 
 Titles are limited to 100 characters, summaries to 280, and feedback to 1,000. Reviews accept `Approved` or `Changes Requested`. `Changes Requested` requires feedback with text. The API returns `422` with field-specific messages for invalid input or a missing or inaccessible repository, `503` when GitHub verification cannot complete, and `404` for an unknown submission ID.
+
+## Withdraw or restore a submission
+
+In **Developer**, select **Withdraw** on a pending submission to move it out of the active review queue. Open **Withdrawn** in Submission history and select **Restore** to put the same submission back in the queue as `Pending`. Existing review decisions and feedback stay in the history. The API returns `409` if a withdrawal conflicts with an existing review or if a reviewer tries to review a withdrawn item. This follows the review-history pattern used by GitHub and GitLab. [GitHub review workflow](https://docs.github.com/en/pull-requests/concepts/deploying-code) · [GitLab merge requests](https://docs.gitlab.com/user/project/merge_requests/)
 
 ## Test both review outcomes
 
@@ -39,5 +43,6 @@ Titles are limited to 100 characters, summaries to 280, and feedback to 1,000. R
 4. In **Reviewer**, select **Review** on that project. Choose **Changes Requested** and try to save without feedback. The form should ask for feedback and leave the status as **Pending**. Enter a comment and save. Confirm the status and comment appear in the queue and after switching to **Developer**.
 5. Submit a second project with `https://github.com/nodejs/node`. In **Reviewer**, open it, choose **Approved**, and save. Confirm the project appears under the **Approved** filter.
 6. Stop the server with `Ctrl+C` and run `npm start` again. Confirm both projects retain their review statuses and the changes-requested comment still appears.
+7. Submit one more project and choose **Withdraw** while it is pending. Check that it disappears from **Reviewer**. Restart the server and find the project in **Developer → Withdrawn**, then choose **Restore** and confirm it returns to **Reviewer** as `Pending`.
 
 Run `npm test` for repeatable API and SQLite checks. The tests simulate GitHub responses and use a separate temporary SQLite database. See [TEST-LOG.md](TEST-LOG.md) for the live browser and restart results.

@@ -102,17 +102,47 @@ test('Express submissions and reviews persist in one SQLite table', { timeout: 3
     assert.equal((await request(server, reviewPath(9999), 'PATCH', { status: 'Approved' })).status, 404);
   });
 
+  await t.test('upgrades older databases without changing existing submissions', async () => {
+    const before = await request(server, collection);
+    server.db.exec('ALTER TABLE submissions DROP COLUMN withdrawn_at');
+    await stop(server);
+    server = null;
+    server = await launch(database, verifier);
+    assert.deepEqual(await request(server, collection), before);
+  });
+
+  let withdrawn;
+  const pending = demo.find((row) => row.status === 'Pending');
+  await t.test('withdraws only pending submissions and keeps them out of the review queue', async () => {
+    for (const priorReview of [approved, changes]) {
+      const response = await request(server, reviewPath(priorReview.id), 'PATCH', { action: 'withdraw' });
+      assert.equal(response.status, 409);
+    }
+    const malformed = await request(server, reviewPath(pending.id), 'PATCH', { action: 'withdraw', status: 'Approved' });
+    assert.equal(malformed.status, 422);
+    const result = await request(server, reviewPath(pending.id), 'PATCH', { action: 'withdraw' });
+    assert.equal(result.status, 200);
+    assert.equal(result.data.status, 'Pending');
+    assert.ok(result.data.withdrawn_at);
+    withdrawn = result.data;
+    assert.deepEqual((await request(server, reviewPath(pending.id), 'PATCH', { action: 'withdraw' })).data, withdrawn);
+    assert.ok(!(await request(server, collection)).data.some((row) => row.id === pending.id));
+    assert.deepEqual((await request(server, `${collection}?includeWithdrawn=true`)).data.find((row) => row.id === pending.id), withdrawn);
+    assert.equal((await request(server, reviewPath(pending.id), 'PATCH', { status: 'Approved' })).status, 409);
+  });
+
   await t.test('reopens SQLite, keeps both outcomes and upgrades only the old demo link', async () => {
     server.db.prepare('UPDATE submissions SET repo_url = ?, feedback = ? WHERE id = 2')
       .run('https://github.com/relay-demo/account-settings', 'An earlier demo review edit.');
     await stop(server);
     server = null;
     server = await launch(database, verifier);
-    const result = await request(server, collection);
+    const result = await request(server, `${collection}?includeWithdrawn=true`);
     assert.equal(result.status, 200);
     assert.equal(result.data.length, 7);
     assert.deepEqual(result.data.slice(0, 2), [approved, changes]);
     assert.deepEqual(result.data.find(({ id }) => id === 2), { ...demo[1], feedback: 'An earlier demo review edit.' });
+    assert.deepEqual(result.data.find(({ id }) => id === withdrawn.id), withdrawn);
     const db = new DatabaseSync(database, { readOnly: true });
     try {
       const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all();
@@ -120,6 +150,25 @@ test('Express submissions and reviews persist in one SQLite table', { timeout: 3
     } finally {
       db.close();
     }
+  });
+
+  await t.test('restores the same submission to the queue as pending', async () => {
+    const restored = await request(server, reviewPath(withdrawn.id), 'PATCH', { action: 'restore' });
+    assert.equal(restored.status, 200);
+    assert.deepEqual(restored.data, pending);
+    assert.deepEqual((await request(server, reviewPath(withdrawn.id), 'PATCH', { action: 'restore' })).data, pending);
+    assert.deepEqual((await request(server, collection)).data.find(({ id }) => id === pending.id), pending);
+  });
+
+  await t.test('accepts only one of a concurrent withdrawal and approval', async () => {
+    const [withdrawal, approval] = await Promise.all([
+      request(server, reviewPath(pending.id), 'PATCH', { action: 'withdraw' }),
+      request(server, reviewPath(pending.id), 'PATCH', { status: 'Approved' }),
+    ]);
+    assert.deepEqual([withdrawal.status, approval.status].sort(), [200, 409]);
+    const winner = withdrawal.status === 200 ? withdrawal : approval;
+    const record = (await request(server, `${collection}?includeWithdrawn=true`)).data.find(({ id }) => id === pending.id);
+    assert.deepEqual(record, winner.data);
   });
 });
 
