@@ -1,42 +1,75 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { createApp } from '../app.mjs';
+import { createRepositoryVerifier } from '../github.mjs';
 
 test('Express submissions and reviews persist in one SQLite table', { timeout: 30_000 }, async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'relay-test-'));
   const database = join(directory, 'submissions.sqlite');
   let server;
   t.after(async () => {
-    if (server) await stop(server.child);
+    if (server) await stop(server);
     rmSync(database, { force: true });
     rmdirSync(directory);
   });
-  server = await launch(database);
+  const githubRequests = [];
+  const verifier = createRepositoryVerifier({ request: async (url) => {
+    githubRequests.push(url.href);
+    if (url.pathname === '/repos/owner/missing') return new Response(null, { status: 404 });
+    if (url.pathname === '/repos/owner/rate-limited') {
+      return new Response(null, { status: 403, headers: { 'x-ratelimit-remaining': '0' } });
+    }
+    if (url.pathname === '/repos/owner/timed-out') throw new DOMException('Request timed out', 'TimeoutError');
+    assert.equal(url.pathname, '/repos/ExpressJS/Express');
+    return Response.json({ full_name: 'expressjs/express' });
+  } });
+  server = await launch(database, verifier);
   const collection = '/api/submissions';
   const valid = {
     title: 'Search service',
-    repoUrl: 'https://github.com/team/search-service',
+    repoUrl: 'https://github.com/ExpressJS/Express.git/?tab=readme-ov-file#readme',
     summary: 'Adds prefix search to the results endpoint.',
   };
 
-  await t.test('rejects an invalid GitHub URL without inserting a record', async () => {
-    const { data: demo } = await request(server, collection);
+  const { data: demo } = await request(server, collection);
+  await t.test('rejects invalid inputs before contacting GitHub', async () => {
     assert.equal(demo.length, 5);
-    const result = await request(server, collection, 'POST', { ...valid, repoUrl: 'https://example.com/team/search-service' });
+    const result = await request(server, collection, 'POST', {
+      title: ' ', summary: 'x'.repeat(281), repoUrl: 'https://example.com/team/search-service',
+    });
     assert.equal(result.status, 422);
-    assert.ok(result.data.fields.repoUrl);
+    assert.deepEqual(Object.keys(result.data.fields).sort(), ['repoUrl', 'summary', 'title']);
+    assert.deepEqual(githubRequests, []);
+    assert.deepEqual((await request(server, collection)).data, demo);
+  });
+
+  await t.test('rejects a well-formed GitHub URL when the repository does not exist', async () => {
+    const result = await request(server, collection, 'POST', { ...valid, repoUrl: 'https://github.com/owner/missing' });
+    assert.equal(result.status, 422);
+    assert.match(result.data.fields.repoUrl, /could not find/);
+    assert.deepEqual(githubRequests, ['https://api.github.com/repos/owner/missing']);
+    assert.deepEqual((await request(server, collection)).data, demo);
+  });
+
+  await t.test('returns a retryable error when GitHub rate-limits or times out without saving', async () => {
+    for (const name of ['rate-limited', 'timed-out']) {
+      const result = await request(server, collection, 'POST', { ...valid, repoUrl: `https://github.com/owner/${name}` });
+      assert.equal(result.status, 503);
+      assert.match(result.data.error, /try again/i);
+      assert.equal(result.data.fields, undefined);
+    }
     assert.deepEqual((await request(server, collection)).data, demo);
   });
 
   const created = await request(server, collection, 'POST', { ...valid, status: 'Approved' });
   assert.equal(created.status, 201);
   assert.equal(created.data.status, 'Pending');
+  assert.equal(created.data.repo_url, 'https://github.com/expressjs/express');
   const reviewPath = (id) => `${collection}/${id}/review`;
   const changesPath = reviewPath(created.data.id);
   const feedback = 'Add a regression check for mixed-case search.';
@@ -46,6 +79,9 @@ test('Express submissions and reviews persist in one SQLite table', { timeout: 3
     assert.equal(missing.status, 422);
     assert.ok(missing.data.fields.feedback);
     assert.equal((await request(server, collection)).data[0].status, 'Pending');
+    const invalid = await request(server, changesPath, 'PATCH', { status: 'Pending', feedback: 'x'.repeat(1001) });
+    assert.equal(invalid.status, 422);
+    assert.deepEqual(Object.keys(invalid.data.fields).sort(), ['feedback', 'status']);
 
     const updated = await request(server, changesPath, 'PATCH', { status: 'Changes Requested', feedback });
     assert.equal(updated.status, 200);
@@ -63,15 +99,20 @@ test('Express submissions and reviews persist in one SQLite table', { timeout: 3
     assert.equal(saved.data.status, 'Approved');
     assert.equal(saved.data.feedback, '');
     approved = saved.data;
+    assert.equal((await request(server, reviewPath(9999), 'PATCH', { status: 'Approved' })).status, 404);
   });
 
-  await t.test('restarts the server and lists both saved outcomes without reseeding', async () => {
-    await stop(server.child);
-    server = await launch(database);
+  await t.test('reopens SQLite, keeps both outcomes and upgrades only the old demo link', async () => {
+    server.db.prepare('UPDATE submissions SET repo_url = ?, feedback = ? WHERE id = 2')
+      .run('https://github.com/relay-demo/account-settings', 'An earlier demo review edit.');
+    await stop(server);
+    server = null;
+    server = await launch(database, verifier);
     const result = await request(server, collection);
     assert.equal(result.status, 200);
     assert.equal(result.data.length, 7);
     assert.deepEqual(result.data.slice(0, 2), [approved, changes]);
+    assert.deepEqual(result.data.find(({ id }) => id === 2), { ...demo[1], feedback: 'An earlier demo review edit.' });
     const db = new DatabaseSync(database, { readOnly: true });
     try {
       const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all();
@@ -82,36 +123,21 @@ test('Express submissions and reviews persist in one SQLite table', { timeout: 3
   });
 });
 
-async function launch(database) {
-  const child = spawn(process.execPath, [fileURLToPath(new URL('../server.mjs', import.meta.url))], {
-    env: { ...process.env, PORT: '0', RELAY_DB: database },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+async function launch(database, verifyRepository) {
+  const db = new DatabaseSync(database);
   try {
-    const url = await new Promise((resolve, reject) => {
-      let output = '';
-      let errors = '';
-      child.stderr.setEncoding('utf8').on('data', (chunk) => { errors += chunk; });
-      child.on('error', reject);
-      child.on('exit', (code) => reject(new Error(`Relay exited with code ${code}: ${errors}`)));
-      child.stdout.setEncoding('utf8').on('data', (chunk) => {
-        output += chunk;
-        const address = output.match(/(http:\/\/127\.0\.0\.1:\d+)\r?\n/);
-        if (address) resolve(address[1]);
-      });
-    });
-    return { child, url };
+    const server = createApp(db, verifyRepository).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    return { server, db, url: `http://127.0.0.1:${server.address().port}` };
   } catch (error) {
-    await stop(child);
+    db.close();
     throw error;
   }
 }
 
-async function stop(child) {
-  if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
-  const exited = once(child, 'exit');
-  child.kill();
-  await exited;
+async function stop({ server, db }) {
+  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  db.close();
 }
 
 async function request(server, path, method = 'GET', data) {

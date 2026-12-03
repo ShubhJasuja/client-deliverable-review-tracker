@@ -1,12 +1,15 @@
 # Relay test log
 
-Verified on 3 December 2026 with Node.js 22.23, Express, and a temporary SQLite database. Run `npm test` to repeat the API and restart checks.
+Verified on 3 December 2026 with Node.js 22.23, Express, a browser, the live GitHub API, and an isolated SQLite file. All 11 automated checks passed with `npm test`.
 
 | Check | Observed result |
 | --- | --- |
 | Submit a non-GitHub URL | The API returned `422` for `repoUrl`. The Developer form showed the error and the submission list stayed unchanged. |
+| Submit a well-formed URL for a nonexistent repository | GitHub returned `404`. Relay flagged the URL, preserved the draft, and kept the submission count at five. |
+| Submit real GitHub repositories | Relay verified `expressjs/express` and `nodejs/node`, saved both as `Pending`, and showed them in Developer and Reviewer. |
 | Save Changes Requested with blank feedback | The API returned `422` for `feedback` and kept the project `Pending`. With feedback filled in, the review saved and the comment appeared in both lists. |
 | Save an approval without feedback | The API returned `200` and both lists displayed `Approved`. |
-| Restart the server | Both review outcomes and the saved feedback survived. The database still held one table with the five original demo rows and two new test records. |
+| Stop and restart the Node process | Both review outcomes and the saved feedback survived. The database still held one table with the five original demo rows and two new test records. |
+| GitHub rate limit or timeout | Automated tests confirmed a retryable `503` and no new record for either failure. |
 
-**Bug fixed.** Opening `/reviewer/` showed the Developer workspace because Express accepted the trailing slash while the browser matched only `/reviewer`. The browser now recognizes both paths. A headless browser check reproduced the original bug and passed after the fix.
+**Bug fixed.** The previous server saved a nonexistent repository as `Pending` because it checked only the shape of the URL. During reproduction, GitHub returned `404` and Relay returned `201` for the same link. Relay now checks GitHub before inserting the submission. The same link was rejected in the browser after the fix.

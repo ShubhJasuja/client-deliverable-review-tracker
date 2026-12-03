@@ -18,7 +18,7 @@ const listState = byId('list-state');
 let submissions = [];
 let filter = statuses[0].label;
 let selectedId = null;
-let loading = true;
+let loading = false;
 let loadError = '';
 let revision = 0;
 let savingReview = false;
@@ -55,10 +55,12 @@ const filters = new Map(statuses.map(({ label, style, icon }) => {
 byId('summary').addEventListener('input', updateSummaryCount);
 submitForm.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (submitForm.getAttribute('aria-busy') === 'true') return;
   const values = Object.fromEntries(new FormData(submitForm));
   resetErrors(submitForm);
   setMessage('submit-message', '');
   lock(submitForm, true);
+  byId('submit-label').textContent = 'Checking GitHub…';
   try {
     const created = await api('/api/submissions', 'POST', values);
     revision++;
@@ -72,6 +74,7 @@ submitForm.addEventListener('submit', async (event) => {
     lock(submitForm, false);
     showError(submitForm, 'submit-message', error);
   } finally {
+    byId('submit-label').textContent = 'Submit for review';
     lock(submitForm, false);
   }
 });
@@ -82,6 +85,7 @@ reviewForm.addEventListener('change', (event) => {
 
 reviewForm.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (savingReview) return;
   const values = Object.fromEntries(new FormData(reviewForm));
   resetErrors(reviewForm);
   setMessage('review-message', '');
@@ -104,15 +108,25 @@ reviewForm.addEventListener('submit', async (event) => {
 });
 
 loadSubmissions();
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) loadSubmissions();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') loadSubmissions();
+});
 
 async function loadSubmissions() {
+  if (loading) return;
   loading = true;
   loadError = '';
-  renderList();
+  if (!submissions.length) renderList();
   const loadedRevision = revision;
   try {
     const rows = await api('/api/submissions');
-    if (revision !== loadedRevision) return loadSubmissions();
+    if (revision !== loadedRevision) {
+      loading = false;
+      return loadSubmissions();
+    }
     submissions = rows;
     if (isReviewer && selectedId === null) {
       const first = rows.find((row) => row.status === 'Pending') ?? rows[0];
