@@ -17,7 +17,7 @@ export class GitHubUnavailable extends Error {
 export function createRepositoryVerifier({ request = fetch, token } = {}) {
   const headers = {
     Accept: 'application/vnd.github+json',
-    'User-Agent': 'Relay-review-workspace',
+    'User-Agent': 'Review-Tracker',
     'X-GitHub-Api-Version': '2022-11-28',
   };
   if (token) headers.Authorization = `Bearer ${token}`;

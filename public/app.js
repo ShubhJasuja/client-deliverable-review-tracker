@@ -30,7 +30,7 @@ let revision = 0;
 let savingReview = false;
 
 if (isReviewer) {
-  document.title = 'Review queue · Relay';
+  document.title = 'Review queue · Review Tracker';
   byId('page-title').textContent = 'Review queue';
   byId('page-description').textContent = 'Open a submission to record a decision or leave feedback.';
   byId('list-title').textContent = 'Review queue';

@@ -1,6 +1,6 @@
-# Relay
+# Review Tracker
 
-Relay is a local workspace for submitting GitHub projects and reviewing them. Both screens use an Express API and share a single SQLite table.
+Review Tracker is a local workspace for submitting GitHub projects and reviewing them. Both screens use an Express API and share a single SQLite table.
 
 ## Run locally
 
@@ -13,11 +13,17 @@ npm start
 
 Open [the developer workspace](http://127.0.0.1:3000/) or [the reviewer workspace](http://127.0.0.1:3000/reviewer).
 
-Relay creates `data/relay.sqlite` on first start and seeds the `submissions` table with five local examples that link to real public repositories. Later starts reuse the existing database, including reviews and feedback. Set `PORT` to use a different port or `RELAY_DB` to use a different SQLite file. The server listens on loopback. Developer and Reviewer are workspace views in this local demo.
+Review Tracker creates `data/relay.sqlite` on first start and seeds the `submissions` table with five examples that link to real public repositories. Later starts reuse the existing database, including reviews and feedback. Set `PORT` to use a different port or `RELAY_DB` to use a different SQLite file. The server listens on loopback. Developer and Reviewer are two views of the same local workspace.
+
+## How the app works
+
+- The browser loads the HTML and CSS from [public](public). The plain JavaScript in [public/app.js](public/app.js) switches between the Developer and Reviewer screens, renders the queue, and sends JSON requests with `fetch()`.
+- [server.mjs](server.mjs) opens the SQLite file using Node.js and starts Express. [app.mjs](app.mjs) sets up the table, validates API requests, and reads and updates records using parameterized SQL statements.
+- [github.mjs](github.mjs) verifies new repository links through the GitHub REST API. Once verified, a submission is stored as `Pending`. Reviews update that same record, and withdrawal records a timestamp so the submission can be restored.
 
 ## GitHub repository verification
 
-New submissions require a direct `github.com/owner/repository` URL. Relay checks the repository with GitHub before saving and stores its current GitHub URL, including after a rename. Public repositories work without credentials. To verify an accessible private repository, set `RELAY_GITHUB_TOKEN` in the server environment before starting Relay. Give the token read-only **Metadata** permission for the repositories it needs to verify. [GitHub repository endpoint documentation](https://docs.github.com/en/rest/repos/repos#get-a-repository)
+New submissions require a direct `github.com/owner/repository` URL. Review Tracker checks the repository with GitHub before saving and stores its current GitHub URL, including after a rename. Public repositories work without credentials. To verify an accessible private repository, set `RELAY_GITHUB_TOKEN` in the server environment before starting the app. Give the token read-only **Metadata** permission for the repositories it needs to verify. [GitHub repository endpoint documentation](https://docs.github.com/en/rest/repos/repos#get-a-repository)
 
 If GitHub reports the repository as missing or inaccessible, the form flags the repository field. If GitHub is unavailable or rate-limits the check, the form keeps the draft and asks the developer to retry. Submissions are saved only after a successful check. Listing and reviewing existing submissions uses the local database and works without GitHub connectivity.
 
